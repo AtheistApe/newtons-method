@@ -5,15 +5,15 @@ const COLORS = {
   bg: "#0a0f1a",
   panel: "#111827",
   panelBorder: "#1e293b",
-  axes: "#475569",
+  axes: "#8899aa",
   gridLine: "#1e293b",
   curve: "#38bdf8",
   tangent: "#f472b6",
   point: "#fbbf24",
   intercept: "#34d399",
   text: "#e2e8f0",
-  textDim: "#94a3b8",
-  textMuted: "#64748b",
+  textDim: "#b0bec9",
+  textMuted: "#8899aa",
   inputBg: "#0f172a",
   inputBorder: "#334155",
   inputFocus: "#38bdf8",
@@ -84,26 +84,35 @@ export default function NewtonsMethod() {
   const xMinUser = isNaN(parseFloat(xMinStr)) ? -5 : parseFloat(xMinStr);
   const xMaxUser = isNaN(parseFloat(xMaxStr)) ? 5 : parseFloat(xMaxStr);
 
-  // After 3+ iterates, zoom x-axis to span the last 3
+  // After 3+ iterates, zoom x-axis to span the last 3 iterates
+  // Include both x-intercepts (xn) and tangency points (fromX) for visible iterations
   let xMin = xMinUser, xMax = xMaxUser;
   const visibleIters = iterations.length >= 3 ? iterations.slice(-3) : iterations;
   if (iterations.length >= 3) {
-    const last3 = visibleIters.map(it => it.xn);
-    const lo = Math.min(...last3);
-    const hi = Math.max(...last3);
+    const xVals = [];
+    for (const it of visibleIters) {
+      if (isFinite(it.xn)) xVals.push(it.xn);
+      if (it.fromX !== undefined && isFinite(it.fromX)) xVals.push(it.fromX);
+    }
+    const lo = Math.min(...xVals);
+    const hi = Math.max(...xVals);
     const span = hi - lo || 1e-10;
     const pad = span * 0.3;
     xMin = lo - pad;
     xMax = hi + pad;
   }
 
-  // Expand axes only for visible iterates' curve points
+  // Expand x-range for any visible point that falls outside
   for (const it of visibleIters) {
-    if (!isFinite(it.xn)) continue;
-    const fy = safeEval(funcExpr, it.xn);
     const pad = (xMax - xMin) * 0.08 || 0.5;
-    if (it.xn < xMin) xMin = it.xn - pad;
-    if (it.xn > xMax) xMax = it.xn + pad;
+    if (isFinite(it.xn)) {
+      if (it.xn < xMin) xMin = it.xn - pad;
+      if (it.xn > xMax) xMax = it.xn + pad;
+    }
+    if (it.fromX !== undefined && isFinite(it.fromX)) {
+      if (it.fromX < xMin) xMin = it.fromX - pad;
+      if (it.fromX > xMax) xMax = it.fromX + pad;
+    }
   }
 
   const computeYRange = useCallback(() => {
@@ -112,12 +121,20 @@ export default function NewtonsMethod() {
       const y = safeEval(funcExpr, xMin + (i / 500) * (xMax - xMin));
       if (isFinite(y)) { yMin = Math.min(yMin, y); yMax = Math.max(yMax, y); }
     }
-    // Expand y-range only for visible iterates' curve points
+    // Include f(xn) and tangency points (fromY) for visible iterates
     for (const it of visibleIters) {
-      if (!isFinite(it.xn)) continue;
-      const fy = safeEval(funcExpr, it.xn);
-      if (isFinite(fy)) { yMin = Math.min(yMin, fy); yMax = Math.max(yMax, fy); }
+      if (isFinite(it.xn)) {
+        const fy = safeEval(funcExpr, it.xn);
+        if (isFinite(fy)) { yMin = Math.min(yMin, fy); yMax = Math.max(yMax, fy); }
+      }
+      if (it.fromY !== undefined && isFinite(it.fromY)) {
+        yMin = Math.min(yMin, it.fromY);
+        yMax = Math.max(yMax, it.fromY);
+      }
     }
+    // Always include y=0 so the x-axis is visible
+    yMin = Math.min(yMin, 0);
+    yMax = Math.max(yMax, 0);
     if (!isFinite(yMin)) return { yMin: -10, yMax: 10 };
     const pad = (yMax - yMin) * 0.15 || 2;
     return { yMin: yMin - pad, yMax: yMax + pad };
